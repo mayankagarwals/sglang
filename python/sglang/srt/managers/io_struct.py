@@ -637,24 +637,7 @@ class GenerateReqInput:
 
         self.parallel_sample_num = self._handle_beam_search_parallel_sampling()
 
-        # If using parallel sampling with a single example, convert to batch
-        if self.parallel_sample_num > 1 and self.is_single:
-            self.is_single = False
-            if self.text is not None:
-                self.text = [self.text]
-            if self.input_ids is not None:
-                self.input_ids = [self.input_ids]
-            if self.input_embeds is not None:
-                self.input_embeds = [self.input_embeds]
-            if self.mm_routing_labels is not None:
-                self.mm_routing_labels = [self.mm_routing_labels]
-            # keep each request's media and hashes together, including empty lists
-            self.image_data = batch_single_media_input(self.image_data)
-            self.video_data = batch_single_media_input(self.video_data)
-            self.audio_data = batch_single_media_input(self.audio_data)
-            self.mm_hashes = batch_single_media_input(self.mm_hashes)
-            self.mm_content_hashes = batch_single_media_input(self.mm_content_hashes)
-
+_expand_inputs
     def _normalize_single_inputs(self):
         """Normalize inputs for a single example."""
         if self.sampling_params is None:

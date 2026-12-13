@@ -1525,6 +1525,7 @@ class Scheduler(
         self.pause_state = PauseState()
 
     def init_chunked_prefill(self):
+        # by default, detected. An 80GiB H100 will have 8192 tokens
         self.chunked_prefill_size = get_schedule().chunked_prefill_size
         self.prefill_decode_interval = get_schedule().prefill_decode_interval or 0
         self._prefill_decode_interval_remaining = 0
@@ -4878,21 +4879,26 @@ class Scheduler(
             else:
                 ret = None
 
-        # Handle DP attention and log stats
+        # Handle DP attention and log stats. No op if need_mlp_sync = false
         ret = self.dp_attn_adapter.maybe_prepare_mlp_sync_batch(
             ret, need_sync=need_mlp_sync
         )
         # Decode->extend conversion keeps a heterogeneous dp step replayable.
         # A converted running batch stays the running batch; next step it comes
         # back as last_batch and is filtered in place, not merged with itself.
+        # no op if dp attention is off 
+
         ret = self.dp_attn_adapter.maybe_convert_decode_to_extend(ret)
+
+        # no op if prefill_decode_interval is 0 
         self._arm_prefill_decode_interval(ret)
 
-        # Handle ngram embedding
+        # Handle ngram embedding. no op if model uses neither n-gram embeddings nor Engram
         ret = self.ngram_embedding_manager.prepare_for_forward(
             ret, chunked_req=self.chunked_req
         )
 
+        # monitoring 
         if ret:
             set_schedule_time_batch(ret)
 
@@ -4906,12 +4912,29 @@ class Scheduler(
         num_held_rows: int = 0,
         admitted_reqs: Sequence[Req] = (),
     ) -> int:
+
+
+        '''
+        pp_max_micro_batch_size is the request-count cap for one 
+        pipeline-parallel microbatch. A microbatch is a group of requests 
+        that moves through the pipeline stages together. The server flag is --pp-max-micro-batch-size    
+        
+        '''
         pp_budget = get_parallel().pp_max_micro_batch_size - running_bs
         # Rows the counted requests may occupy: the free rows, plus the rows that
         # counted requests already hold (a continuing chunk, a session borrow),
         # minus the rows promised to beam members, both of running groups and of
         # leaders already admitted to the prefill being built.
+
+        
         active_batch = running_batch or self.running_batch
+
+        '''
+        For us num_held_rows = 0 
+        req_to_token_pool.available_size() -> number of rows not allocated
+        admitted_reqs = [] so no op 
+        self.beam_coordinator.pending_member_rows(active_batch) -> sum of beam_width - 1 across all beam reqs
+        '''
         row_budget = max(
             self.req_to_token_pool.available_size()
             + num_held_rows
@@ -4920,6 +4943,8 @@ class Scheduler(
             0,
         )
         res = min(pp_budget, row_budget)
+
+
         if beam_width is not None:
             # A beam candidate owns beam_width rows once decoding.
             res = min(res, row_budget // beam_width)
@@ -5083,9 +5108,13 @@ class Scheduler(
         ):
             return None, running_batch
 
+        
+        # high level calculation as if no requests are beam 
         num_allocatable_reqs = self.get_num_allocatable_reqs(
             running_bs, running_batch=running_batch
         )
+
+        # only for unlimited ocr v2 
         if running_bs == 0 and self.chunked_req is None and num_allocatable_reqs <= 0:
             if self.get_prefill_adder_class().release_request_slot(
                 self.tree_cache, self.waiting_queue
@@ -5108,7 +5137,9 @@ class Scheduler(
         # After the early returns, so a full-batch pass does not scan the queue.
         self._ack_waiting_health_checks()
         # Get priority queue
+        # This call returns immediately unless the policy is shortest-prefill-first or UniBoost and the cache supports pollin
         self.policy.poll_storage_prefetches(self.waiting_queue)
+        # no op for fcfc
         self.waiting_queue.reorder(
             self.policy.calc_priority(
                 self.waiting_queue,
@@ -5148,6 +5179,7 @@ class Scheduler(
                 chunked_prefill_size = dynamic_size
         max_prefill_tokens = self.max_prefill_tokens
         num_mixed_decode_tokens = running_bs if self.is_mixed_chunk else 0
+        # for the default fcfs, it's none. 
         token_budget = self.policy.prefill_token_budget(
             page_size=self.page_size, align=self.truncation_align_size
         )
@@ -5188,7 +5220,8 @@ class Scheduler(
         # The request between two chunks: in chunked_reqs, not in waiting_queue.
         resumed_req = self.chunked_req
         if resumed_req is not None:
-            resumed_req.init_next_round_input()
+            resumed_req.init_next_round_input() # set prfix_len
+            #  With default FCFS, it returns None, so the adder uses its usual chunk and KV budgets
             adder.chunked_req_limit = self.policy.shortest_prefill_chunk_limit(
                 resumed_req,
                 self.waiting_queue,
@@ -5234,6 +5267,8 @@ class Scheduler(
         chunk_parked = (
             self.chunked_req is not None and self.chunked_req not in adder.can_run_list
         )
+
+        # only for disaggregated prefill
         if (
             chunk_parked
             and self.disaggregation_mode == DisaggregationMode.PREFILL
@@ -5245,6 +5280,7 @@ class Scheduler(
         unschedulable: List[Req] = []
         # Get requests from the waiting queue to a new prefill batch
         bounded_active = self.policy._bounded_active
+        # with fcfs its just self.waiting_queue
         candidates = (
             self.policy.admission_candidates(self.waiting_queue)
             if bounded_active
@@ -5329,8 +5365,22 @@ class Scheduler(
             # On a shared memory the match takes no state slot: admission prices
             # it, and the slot is bound with the row. A request this pass leaves
             # queued drops the copy its match staged.
+
+            # if the cache has no Mamba state, this flag has no effect which is true for a non mamba model
+            # assume false during tracing   
             defer_cow_slot = shares_memory(self.token_to_kv_pool_allocator)
+
+            '''
+            For a fresh attention-only request, init_next_round_input() takes it from queued with a prompt to queued with a known cache hit.
+
+
+            
+            
+            '''
+
             req.init_next_round_input(self.tree_cache, defer_cow_slot=defer_cow_slot)
+
+            # no op for us
             if adder.should_defer(req):
                 if defer_cow_slot:
                     self._drop_unadmitted_match(req)
@@ -5938,8 +5988,8 @@ class Scheduler(
                     and not getattr(self.future_map, "needs_cpu_seq_lens", True)
                 )
                 if not gpu_only_lens:
-                    self.future_map.resolve_seq_lens_cpu(batch)
-                if self._confidence_budget_prepare is not None:
+                    self.future_map.resolve_seq_lens_cpu(batch) # returns immediately for our beam search batch
+                if self._confidence_budget_prepare is not None: # None for us
                     self._confidence_budget_prepare(batch, self.future_map)
 
                 with self.forward_stream_ctx:
@@ -5981,7 +6031,7 @@ class Scheduler(
                         # Park any refs the worker wants kept alive 2 iters
                         # (cross-stream tensor lifetime; pinned in the same
                         # ring slot as the SB attr snapshot).
-                        if batch_result.extra_keep_alive_refs:
+                        if batch_result.extra_keep_alive_refs: # None for us
                             self.batch_record_buf[self.batch_record_ct].extend(
                                 batch_result.extra_keep_alive_refs
                             )
@@ -5997,7 +6047,7 @@ class Scheduler(
                         # FIXME(lsyin): maybe move this to forward_batch_generation
                         batch_result.copy_done = self.device_module.Event()
                         self._relay_forward_payload(batch, future_indices, batch_result)
-                        if _is_hip:
+                        if _is_hip: # false
                             # Cross-stream sync costs more than the tiny D2H it
                             # overlaps.
                             batch_result.copy_to_cpu(
@@ -6209,7 +6259,7 @@ class Scheduler(
                     can_run_cuda_graph=can_run_cuda_graph,
                 )
 
-        if self.enable_unified_cache_external_linker:
+        if self.enable_unified_cache_external_linker: #
             if batch.pp_linker_load:
                 # The PP ring merges every stage's verdict.
                 ret.pp_failed_load_rids = tuple(
@@ -6332,7 +6382,7 @@ class Scheduler(
             return_hidden_states=batch.return_hidden_states,
         )
 
-    def _copy_result_to_cpu(
+    def  _copy_result_to_cpu(
         self, batch_result: GenerationBatchResult, batch: ScheduleBatch
     ) -> None:
         """Issue the result readback on copy_stream so it overlaps the next forward.

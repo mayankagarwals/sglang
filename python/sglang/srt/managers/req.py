@@ -1096,6 +1096,18 @@ class Req(ReqDllmMixin):
           (output_ids reset to empty), or set_finish_with_abort (origin
           replaced by a 1-token stub).
         """
+        
+
+        '''
+        Full means the array starts at token 0, so it includes the part whose KV is already cached.
+        Untruncated means the array goes all the way to the end of the prompt plus any generated tokens, even if this pass stops earlier.
+        Let's say prompt is of 1000 tokens. 700 are cached. In this pass we are going to solve for 200 tokens (chunked prefill)
+        
+        full_untruncated_fill_ids holds [0:1000].
+        get_fill_ids() returns [0:900].
+        get_extend_ids() returns [700:900], the tokens this pass sends to the model.
+
+        '''
         n_have_output = len(self.full_untruncated_fill_ids) - len(self.origin_input_ids)
         if (
             self.full_untruncated_fill_ids is not self.origin_input_ids
@@ -1104,6 +1116,15 @@ class Req(ReqDllmMixin):
             self.full_untruncated_fill_ids.extend(self.output_ids[n_have_output:])
         else:
             self.full_untruncated_fill_ids = self.origin_input_ids + self.output_ids
+
+    '''
+    req.full_untruncated_fill_ids is set as origin_input_ids + output_ids
+    if tree cache is passed:
+        req.prefix_len is set using the radix tree based on how much of full_untruncated_fill_ids is cached
+        req.last_node tells where to find the cached kv. It is useful to lock the matched prefix while request uses it 
+        req.kv.cache_protected_len tells SGLang where the request’s own KV begins. If it’s 700, positions [0:700] belong to the tree cache. Suppose the request computes another 200 tokens. If cleanup runs while those new KV slots still belong to the request, it frees [700:900]
+        
+    '''
 
     def init_next_round_input(
         self,
@@ -1115,7 +1136,10 @@ class Req(ReqDllmMixin):
         if self.is_dllm():
             self._init_fill_ids_for_dllm()
         else:
-            self.refresh_fill_ids()
+            '''
+            No op on a fresh prefill. initializes req.full_untruncated_fill_ids = origin_input_ids
+            '''
+            self.refresh_fill_ids() 
 
         input_len = len(self.full_untruncated_fill_ids)
 
@@ -1189,6 +1213,12 @@ class Req(ReqDllmMixin):
 
     def _compute_max_prefix_len(self, input_len: int) -> int:
         # NOTE: the matched length is at most 1 less than the input length to enable logprob computation
+        '''
+    The -1 makes sure the model still runs at least the final input token. 
+    The KV cache stores attention keys and values.
+    To predict the next token, the model needs the logits from a forward pass at the final input position. Those logits are also used to compute the next token’s log probability.
+        
+        '''
         max_prefix_len = input_len - 1
         if (
             self.dllm_config is not None

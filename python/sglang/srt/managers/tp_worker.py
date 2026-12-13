@@ -609,6 +609,7 @@ class TpModelWorker(BaseTpWorker):
         )
         return (
             self.model_runner.logical_max_total_num_tokens,
+            # effective value of --max-prefill-tokens after startup adjustments.
             get_schedule().max_prefill_tokens,
             self.model_runner.max_running_requests,
             get_schedule().max_queued_requests,
