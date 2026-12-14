@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Union
 
 import numpy as np
 
+from sglang.srt.beam_search.beam_detokenize import decode_beam_rows
 from sglang.srt.beam_search.types import (
     PACKED_SCORE_DTYPE,
     PACKED_TOKEN_DTYPE,
@@ -113,26 +114,16 @@ def decode_beam_search_output(
             if beam_output.num_beams <= 0:
                 beam_output.texts = []
                 continue
-            rows = (
-                np.frombuffer(beam_output.tokens_bytes, dtype=PACKED_TOKEN_DTYPE)
-                .reshape(beam_output.num_beams, beam_output.seq_len)
-                .tolist()
+            rows = np.frombuffer(
+                beam_output.tokens_bytes, dtype=PACKED_TOKEN_DTYPE
+            ).reshape(beam_output.num_beams, beam_output.seq_len)
+            beam_output.texts = decode_beam_rows(
+                tokenizer,
+                rows,
+                skip_special_tokens=header.skip_special_tokens,
+                spaces_between_special_tokens=header.spaces_between_special_tokens,
+                disable_batch_decode=disable_batch_decode,
             )
-            if disable_batch_decode:
-                beam_output.texts = [
-                    tokenizer.decode(
-                        row,
-                        skip_special_tokens=header.skip_special_tokens,
-                        spaces_between_special_tokens=header.spaces_between_special_tokens,
-                    )
-                    for row in rows
-                ]
-            else:
-                beam_output.texts = tokenizer.batch_decode(
-                    rows,
-                    skip_special_tokens=header.skip_special_tokens,
-                    spaces_between_special_tokens=header.spaces_between_special_tokens,
-                )
             continue
 
         # A group's returned beams mix stop-finished and length-finished
@@ -145,21 +136,15 @@ def decode_beam_search_output(
             )
             for beam in beam_output.sequences
         ]
-        if disable_batch_decode:
-            for beam, tokens in zip(beam_output.sequences, trimmed_tokens):
-                beam.text = tokenizer.decode(
-                    tokens,
-                    skip_special_tokens=header.skip_special_tokens,
-                    spaces_between_special_tokens=header.spaces_between_special_tokens,
-                )
-        else:
-            beam_texts = tokenizer.batch_decode(
-                trimmed_tokens,
-                skip_special_tokens=header.skip_special_tokens,
-                spaces_between_special_tokens=header.spaces_between_special_tokens,
-            )
-            for beam, text in zip(beam_output.sequences, beam_texts):
-                beam.text = text
+        beam_texts = decode_beam_rows(
+            tokenizer,
+            trimmed_tokens,
+            skip_special_tokens=header.skip_special_tokens,
+            spaces_between_special_tokens=header.spaces_between_special_tokens,
+            disable_batch_decode=disable_batch_decode,
+        )
+        for beam, text in zip(beam_output.sequences, beam_texts):
+            beam.text = text
 
 
 def build_beam_search_out(out: Dict[str, Any]) -> Dict[str, Any]:
