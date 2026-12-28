@@ -87,27 +87,21 @@ def build_checkpoint(shape: str) -> Path:
         {
             "root_token_ids": roots,
             "level1_offsets": torch.arange(codes + 1, dtype=torch.int32) * f1,
-            '''
-            flattens (codes, f1) → 1D shape (codes * f1,)
-            Layout: [root_0's f1 children, root_1's f1 children, ...]
-            Root i's children are sliced via level1_offsets[i] : level1_offsets[i + 1]
-            '''
+            # flattens (codes, f1) → 1D shape (codes * f1,)
+            # Layout: [root_0's f1 children, root_1's f1 children, ...]
+            # Root i's children are sliced via level1_offsets[i] : level1_offsets[i + 1]
             "level1_token_ids": l1.flatten(),
-            '''
-            Layout: [children of (root_0, l1_0), children of (root_0, l1_1), ..., children of (root_1, l1_0), ...]
-            For the e-th entry in level1_token_ids, its level-2 children are sliced via level2_offsets[e] : level2_offsets[e + 1]
-            '''
+            # Layout: [children of (root_0, l1_0), children of (root_0, l1_1), ..., children of (root_1, l1_0), ...]
+            # For the e-th entry in level1_token_ids, its level-2 children are sliced via level2_offsets[e] : level2_offsets[e + 1]
             "level2_offsets": torch.arange(codes * f1 + 1, dtype=torch.int32) * f2,
             "level2_token_ids": l2.flatten(),
         },
         ckpt / "trie_output_head.safetensors",
-        '''
-        The model treats a contiguous block of num_codebooks * codebook_size vocab IDs starting at token_start as the 3 codebooks: vocab_token_id = token_start + depth * codebook_size + code
-        So for hiring (codes = 8192)
-        Depth 0: 20000..28191
-        Depth 1: 28192..36383
-        Depth 2: 36384..44575
-        '''
+        # The model treats a contiguous block of num_codebooks * codebook_size vocab IDs starting at token_start as the 3 codebooks: vocab_token_id = token_start + depth * codebook_size + code
+        # So for hiring (codes = 8192)
+        # Depth 0: 20000..28191
+        # Depth 1: 28192..36383
+        # Depth 2: 36384..44575
         metadata={"format_version": "1", "token_start": "20000", "codebook_size": str(codes), "num_codebooks": "3"},
     )
     return ckpt
