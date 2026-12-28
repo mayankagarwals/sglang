@@ -1,0 +1,35 @@
+{
+  "text": "<decoded text of top beam>",
+  "output_ids": [20042, 28738, 36911],
+  "meta_info": {
+    "id": "...",
+    "prompt_tokens": 252,
+    "completion_tokens": 6000,
+    "e2e_latency": 0.123,
+    "finish_reason": { "type": "length", "length": 3 },
+    "sequence_score": -14.231842,
+    "beam_results": [
+      {
+        "output_ids": [20042, 28738, 36911],
+        "text": "<decoded text of beam 0>",
+        "meta_info": {
+          "id": "...",
+          "prompt_tokens": 252,
+          "completion_tokens": 6000,
+          "finish_reason": { "type": "length", "length": 3 },
+          "sequence_score": -14.231842
+        }
+      },
+      {
+        "output_ids": [20042, 28738, 36912],
+        "text": "<decoded text of beam 1>",
+        "meta_info": {
+          "finish_reason": { "type": "length", "length": 3 },
+          "sequence_score": -14.510291
+        }
+      }
+      // ... width entries total (1800 for qualification, 2000 for hiring),
+      // sorted in descending order of sequence_score
+    ]
+  }
+}

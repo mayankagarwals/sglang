@@ -5,9 +5,10 @@ Optimized wide-beam search output serialization in SGLang through GPU-side token
 
 ## How to measure 
 ```
- modal run sglang-beam-packed-ipc/benchmark.py \
-  --patch https://github.com/sgl-project/sglang/pull/58013.patch
+ modal run benchmark_pr_58013_modal.py  --output pr58013_results.json
 ```
+A run's json in output file is stored in pr58013_results.json
+Moreover, raw terminal output from running command can be seen in notes/sample-output-bench.txt
 
 ## Approximate E2E flow
 
