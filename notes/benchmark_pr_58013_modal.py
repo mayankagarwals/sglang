@@ -126,6 +126,8 @@ def run_server(source, checkpoint, shape, log_path):
         str(checkpoint),
         "--port",
         "30000",
+        # Sets weights/activations dtype; --kv-cache-dtype defaults to "auto",
+        # which inherits this dtype unless overridden by quant/model defaults.
         "--dtype",
         "bfloat16",
         "--attention-backend",
@@ -134,16 +136,22 @@ def run_server(source, checkpoint, shape, log_path):
         "1",
         "--context-length",
         str(max(2048, length + 64)),
+        # allow for 8 concurrent requests of width shape to run. with buffer of 32.
+        # this directly sizes req_to_token_pool 
         "--max-running-requests",
         str(width * 8 + 32),
         "--mem-fraction-static",
         str(memory),
+        # beam search doesnt restrict this. benchmarking choice. Can help for small prompt length like that in hiring
         "--disable-prefill-cuda-graph",
-        "--cuda-graph-max-bs-decode",
+        "--cuda-graph-max-bs-decode", # similar rationale as max running requests
         str(8 * width),
         "--cuda-graph-bs-decode",
-        *[str(g * width) for g in range(1, 9)],
+        *[str(g * width) for g in range(1, 9)], # with 8 concurrency, a decode batch can hold anywhere between 1 to 8 requests at once
     ]
+    '''
+    Enabled for qualification. Long prompts make prefill expensive. Also Benchmark coverage: Pairing one radix-on shape and one radix-off shape also validates both scheduler paths in one run.
+    '''
     if disable_radix:
         args.append("--disable-radix-cache")
     env = dict(
