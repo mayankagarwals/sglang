@@ -1,0 +1,102 @@
+{
+  "qualification": {
+    "pre_vs_post_serial": {
+      "requests": 128,
+      "exact_responses": 128,
+      "identical_id_order": 128,
+      "mean_full_sid_overlap": 1.0,
+      "min_full_sid_overlap": 1.0,
+      "mean_top100_sid_overlap": 1.0,
+      "min_top100_sid_overlap": 1.0,
+      "max_abs_score_delta_for_common_ids": 0.0,
+      "common_ids_compared": 230400,
+      "common_ids_with_text_diff": 0
+    },
+    "pre_vs_post_concurrent": {
+      "requests": 128,
+      "exact_responses": 71,
+      "identical_id_order": 71,
+      "mean_full_sid_overlap": 0.9922439236111111,
+      "min_full_sid_overlap": 0.9738888888888889,
+      "mean_top100_sid_overlap": 0.990390625,
+      "min_top100_sid_overlap": 0.96,
+      "max_abs_score_delta_for_common_ids": 0.05789184570000039,
+      "common_ids_compared": 228613,
+      "common_ids_with_text_diff": 0
+    },
+    "pre_replayed_concurrent": {
+      "requests": 128,
+      "exact_responses": 127,
+      "identical_id_order": 127,
+      "mean_full_sid_overlap": 0.9998567708333334,
+      "min_full_sid_overlap": 0.9816666666666667,
+      "mean_top100_sid_overlap": 0.999765625,
+      "min_top100_sid_overlap": 0.97,
+      "max_abs_score_delta_for_common_ids": 0.052666346300000555,
+      "common_ids_compared": 230367,
+      "common_ids_with_text_diff": 0
+    },
+    "post_replayed_concurrent": {
+      "requests": 128,
+      "exact_responses": 128,
+      "identical_id_order": 128,
+      "mean_full_sid_overlap": 1.0,
+      "min_full_sid_overlap": 1.0,
+      "mean_top100_sid_overlap": 1.0,
+      "min_top100_sid_overlap": 1.0,
+      "max_abs_score_delta_for_common_ids": 0.0,
+      "common_ids_compared": 230400,
+      "common_ids_with_text_diff": 0
+    }
+  },
+  "hiring": {
+    "pre_vs_post_serial": {
+      "requests": 128,
+      "exact_responses": 128,
+      "identical_id_order": 128,
+      "mean_full_sid_overlap": 1.0,
+      "min_full_sid_overlap": 1.0,
+      "mean_top100_sid_overlap": 1.0,
+      "min_top100_sid_overlap": 1.0,
+      "max_abs_score_delta_for_common_ids": 0.0,
+      "common_ids_compared": 256000,
+      "common_ids_with_text_diff": 0
+    },
+    "pre_vs_post_concurrent": {
+      "requests": 128,
+      "exact_responses": 57,
+      "identical_id_order": 57,
+      "mean_full_sid_overlap": 0.989125,
+      "min_full_sid_overlap": 0.971,
+      "mean_top100_sid_overlap": 0.987421875,
+      "min_top100_sid_overlap": 0.95,
+      "max_abs_score_delta_for_common_ids": 0.07028706869999901,
+      "common_ids_compared": 253216,
+      "common_ids_with_text_diff": 0
+    },
+    "pre_replayed_concurrent": {
+      "requests": 128,
+      "exact_responses": 50,
+      "identical_id_order": 50,
+      "mean_full_sid_overlap": 0.9877265625,
+      "min_full_sid_overlap": 0.9715,
+      "mean_top100_sid_overlap": 0.984921875,
+      "min_top100_sid_overlap": 0.95,
+      "max_abs_score_delta_for_common_ids": 0.08530807490000036,
+      "common_ids_compared": 252858,
+      "common_ids_with_text_diff": 0
+    },
+    "post_replayed_concurrent": {
+      "requests": 128,
+      "exact_responses": 73,
+      "identical_id_order": 73,
+      "mean_full_sid_overlap": 0.99143359375,
+      "min_full_sid_overlap": 0.971,
+      "mean_top100_sid_overlap": 0.9885937499999999,
+      "min_top100_sid_overlap": 0.95,
+      "max_abs_score_delta_for_common_ids": 0.0823453268000005,
+      "common_ids_compared": 253807,
+      "common_ids_with_text_diff": 0
+    }
+  }
+}

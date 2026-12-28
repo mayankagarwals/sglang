@@ -1,0 +1,71 @@
+ modal run benchmark_pr_58013_modal.py  --output pr58013_parity.json --parity-controls
+✓ Initialized. View run at https://modal.com/apps/cudaerrorunkown/main/ap-sq0BjdM3Y6LurIWKJ3rY98
+✓ Created objects.
+├── 🔨 Created mount /Users/mayaagar/Documents/Linkedin/codebases/sgl/sglang-beam-packed-ipc/notes/benchmark_pr_58013_modal.py
+└── 🔨 Created function compare.
+Fetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 702.43it/s]
+ENV {"gpu": "NVIDIA H200", "gpu_bytes": 150123511808, "torch": "2.15.0+cu134", "flashinfer": "0.7.8", "image": "lmsysorg/sglang:nightly-dev-cu13-20261213-f157ba0e", "commits": {"pre": "e674af6c308121593a67ae9da0c28a8ccb29a37f", "post": "9d8a164d88e85f2a8052e956be6fa121bbd9713f"}}
+Fetching 9 files: 100%|██████████| 9/9 [00:00<00:00, 723.99it/s]
+ENV {"gpu": "NVIDIA H200", "gpu_bytes": 150123511808, "torch": "2.15.0+cu134", "flashinfer": "0.7.8", "image": "lmsysorg/sglang:nightly-dev-cu13-20261213-f157ba0e", "commits": {"pre": "e674af6c308121593a67ae9da0c28a8ccb29a37f", "post": "9d8a164d88e85f2a8052e956be6fa121bbd9713f"}}
+PARITY_CONTROL {"shape": "qualification", "pre_vs_post_serial": {"requests": 128, "exact_responses": 128, "identical_id_order": 128, "mean_full_sid_overlap": 1.0, "min_full_sid_overlap": 1.0, "mean_top100_sid_overlap": 1.0, "min_top100_sid_overlap": 1.0, "max_abs_score_delta_for_common_ids": 0.0, "common_ids_compared": 230400, "common_ids_with_text_diff": 0}, "pre_vs_post_concurrent": {"requests": 128, "exact_responses": 71, "identical_id_order": 71, "mean_full_sid_overlap": 0.9922439236111111, "min_full_sid_overlap": 0.9738888888888889, "mean_top100_sid_overlap": 0.990390625, "min_top100_sid_overlap": 0.96, "max_abs_score_delta_for_common_ids": 0.05789184570000039, "common_ids_compared": 228613, "common_ids_with_text_diff": 0}, "pre_replayed_concurrent": {"requests": 128, "exact_responses": 127, "identical_id_order": 127, "mean_full_sid_overlap": 0.9998567708333334, "min_full_sid_overlap": 0.9816666666666667, "mean_top100_sid_overlap": 0.999765625, "min_top100_sid_overlap": 0.97, "max_abs_score_delta_for_common_ids": 0.052666346300000555, "common_ids_compared": 230367, "common_ids_with_text_diff": 0}, "post_replayed_concurrent": {"requests": 128, "exact_responses": 128, "identical_id_order": 128, "mean_full_sid_overlap": 1.0, "min_full_sid_overlap": 1.0, "mean_top100_sid_overlap": 1.0, "min_top100_sid_overlap": 1.0, "max_abs_score_delta_for_common_ids": 0.0, "common_ids_compared": 230400, "common_ids_with_text_diff": 0}}
+Saved qualification results to pr58013_parity.json
+PARITY_CONTROL {"shape": "hiring", "pre_vs_post_serial": {"requests": 128, "exact_responses": 128, "identical_id_order": 128, "mean_full_sid_overlap": 1.0, "min_full_sid_overlap": 1.0, "mean_top100_sid_overlap": 1.0, "min_top100_sid_overlap": 1.0, "max_abs_score_delta_for_common_ids": 0.0, "common_ids_compared": 256000, "common_ids_with_text_diff": 0}, "pre_vs_post_concurrent": {"requests": 128, "exact_responses": 57, "identical_id_order": 57, "mean_full_sid_overlap": 0.989125, "min_full_sid_overlap": 0.971, "mean_top100_sid_overlap": 0.987421875, "min_top100_sid_overlap": 0.95, "max_abs_score_delta_for_common_ids": 0.07028706869999901, "common_ids_compared": 253216, "common_ids_with_text_diff": 0}, "pre_replayed_concurrent": {"requests": 128, "exact_responses": 50, "identical_id_order": 50, "mean_full_sid_overlap": 0.9877265625, "min_full_sid_overlap": 0.9715, "mean_top100_sid_overlap": 0.984921875, "min_top100_sid_overlap": 0.95, "max_abs_score_delta_for_common_ids": 0.08530807490000036, "common_ids_compared": 252858, "common_ids_with_text_diff": 0}, "post_replayed_concurrent": {"requests": 128, "exact_responses": 73, "identical_id_order": 73, "mean_full_sid_overlap": 0.99143359375, "min_full_sid_overlap": 0.971, "mean_top100_sid_overlap": 0.9885937499999999, "min_top100_sid_overlap": 0.95, "max_abs_score_delta_for_common_ids": 0.0823453268000005, "common_ids_compared": 253807, "common_ids_with_text_diff": 0}}
+Saved hiring results to pr58013_parity.json
+Stopping app - local entrypoint completed.
+✓ App completed. View run at https://modal.com/apps/cudaerrorunkown/main/ap-sq0BjdM3Y6LurIWKJ3rY98
+(ella) mayaagar@mayaagar-mn7509 notes % modal run benchmark_pr_58013_modal.py  --output pr58013_results.json                 
+✓ Initialized. View run at https://modal.com/apps/cudaerrorunkown/main/ap-mbRsfxZDE7PHqw3kLSsveD
+✓ Created objects.
+├── 🔨 Created mount /Users/mayaagar/Documents/Linkedin/codebases/sgl/sglang-beam-packed-ipc/notes/benchmark_pr_58013_modal.py
+└── 🔨 Created function compare.
+Fetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]Fetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 605.44it/s]
+ENV {"gpu": "NVIDIA H200", "gpu_bytes": 150123511808, "torch": "2.15.0+cu134", "flashinfer": "0.7.8", "image": "lmsysorg/sglang:nightly-dev-cu13-20261213-f157ba0e", "commits": {"pre": "e674af6c308121593a67ae9da0c28a8ccb29a37f", "post": "9d8a164d88e85f2a8052e956be6fa121bbd9713f"}}
+Fetching 9 files:   0%|          | 0/9 [00:00<?, ?it/s]Fetching 9 files: 100%|██████████| 9/9 [00:00<00:00, 663.06it/s]
+ENV {"gpu": "NVIDIA H200", "gpu_bytes": 150123511808, "torch": "2.15.0+cu134", "flashinfer": "0.7.8", "image": "lmsysorg/sglang:nightly-dev-cu13-20261213-f157ba0e", "commits": {"pre": "e674af6c308121593a67ae9da0c28a8ccb29a37f", "post": "9d8a164d88e85f2a8052e956be6fa121bbd9713f"}}
+[2026-12-28 14:39:34 PID72] Beam trie: compact SID output head on
+[2026-12-28 14:40:34 PID72] Beam decode graphs captured for [1800, 3600, 5400, 7200, 9000, 10800, 12600, 14400] rows (compact trie head on, shared-context attention on).
+ARM {"shape": "qualification", "pair": 0, "arm": "pre", "completed": 128, "elapsed_s": 4.534285087000001, "qps": 28.22936748440934, "p50_ms": 284.37867249996884, "p95_ms": 333.58791684999574, "p99_ms": 338.3947471399915}
+[2026-12-28 14:39:39 PID73] Beam trie: compact SID output head on
+[2026-12-28 14:40:37 PID73] Beam decode graphs captured for [2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000] rows (compact trie head on, shared-context attention on).
+ARM {"shape": "hiring", "pair": 0, "arm": "pre", "completed": 128, "elapsed_s": 5.563469130000016, "qps": 23.007227506625824, "p50_ms": 331.50179349999576, "p95_ms": 428.98577854999473, "p99_ms": 433.1888074999935}
+[2026-12-28 14:43:15 PID965] Beam trie: compact SID output head on
+[2026-12-28 14:43:21 PID965] Beam decode graphs captured for [1800, 3600, 5400, 7200, 9000, 10800, 12600, 14400] rows (compact trie head on, shared-context attention on).
+ARM {"shape": "qualification", "pair": 0, "arm": "post", "completed": 128, "elapsed_s": 3.4013563100000397, "qps": 37.6320468466294, "p50_ms": 212.57098450001877, "p95_ms": 246.54375419998757, "p99_ms": 250.55406827997274}
+PARITY {"shape": "qualification", "pair": 0, "matched": 72, "total": 128}
+[2026-12-28 14:43:18 PID965] Beam trie: compact SID output head on
+[2026-12-28 14:43:24 PID965] Beam decode graphs captured for [2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000] rows (compact trie head on, shared-context attention on).
+ARM {"shape": "hiring", "pair": 0, "arm": "post", "completed": 128, "elapsed_s": 4.855523822000009, "qps": 26.361728351540926, "p50_ms": 300.15836649999983, "p95_ms": 346.13833724998244, "p99_ms": 347.16763802999424}
+PARITY {"shape": "hiring", "pair": 0, "matched": 67, "total": 128}
+[2026-12-28 14:44:09 PID1133] Beam trie: compact SID output head on
+[2026-12-28 14:44:15 PID1133] Beam decode graphs captured for [1800, 3600, 5400, 7200, 9000, 10800, 12600, 14400] rows (compact trie head on, shared-context attention on).
+ARM {"shape": "qualification", "pair": 1, "arm": "post", "completed": 128, "elapsed_s": 3.527637714999969, "qps": 36.28490518051997, "p50_ms": 228.84348550002187, "p95_ms": 282.77103350000914, "p99_ms": 284.9346058300006}
+[2026-12-28 14:44:16 PID1133] Beam trie: compact SID output head on
+[2026-12-28 14:44:22 PID1133] Beam decode graphs captured for [2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000] rows (compact trie head on, shared-context attention on).
+ARM {"shape": "hiring", "pair": 1, "arm": "post", "completed": 128, "elapsed_s": 4.865709021999976, "qps": 26.30654636790992, "p50_ms": 297.63189450000027, "p95_ms": 351.78151680001406, "p99_ms": 355.62018323998984}
+[2026-12-28 14:45:04 PID1300] Beam trie: compact SID output head on
+[2026-12-28 14:45:09 PID1300] Beam decode graphs captured for [1800, 3600, 5400, 7200, 9000, 10800, 12600, 14400] rows (compact trie head on, shared-context attention on).
+ARM {"shape": "qualification", "pair": 1, "arm": "pre", "completed": 128, "elapsed_s": 4.526090382999996, "qps": 28.280478109930865, "p50_ms": 283.0685609999932, "p95_ms": 332.60626674998264, "p99_ms": 335.8197591100435}
+PARITY {"shape": "qualification", "pair": 1, "matched": 93, "total": 128}
+[2026-12-28 14:45:14 PID1301] Beam trie: compact SID output head on
+[2026-12-28 14:45:20 PID1301] Beam decode graphs captured for [2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000] rows (compact trie head on, shared-context attention on).
+ARM {"shape": "hiring", "pair": 1, "arm": "pre", "completed": 128, "elapsed_s": 5.764561211, "qps": 22.20463888140332, "p50_ms": 363.37885849997065, "p95_ms": 438.61521665001817, "p99_ms": 462.535948130012}
+PARITY {"shape": "hiring", "pair": 1, "matched": 63, "total": 128}
+[2026-12-28 14:45:59 PID1467] Beam trie: compact SID output head on
+[2026-12-28 14:46:04 PID1467] Beam decode graphs captured for [1800, 3600, 5400, 7200, 9000, 10800, 12600, 14400] rows (compact trie head on, shared-context attention on).
+ARM {"shape": "qualification", "pair": 2, "arm": "pre", "completed": 128, "elapsed_s": 4.564770271000043, "qps": 28.040841576011655, "p50_ms": 286.87252049999756, "p95_ms": 336.5308256499901, "p99_ms": 338.38720494997744}
+[2026-12-28 14:46:11 PID1468] Beam trie: compact SID output head on
+[2026-12-28 14:46:17 PID1468] Beam decode graphs captured for [2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000] rows (compact trie head on, shared-context attention on).
+ARM {"shape": "hiring", "pair": 2, "arm": "pre", "completed": 128, "elapsed_s": 5.679198227000029, "qps": 22.538392724427673, "p50_ms": 350.3897475000315, "p95_ms": 433.3138421999905, "p99_ms": 436.8289628600121}
+[2026-12-28 14:46:53 PID1635] Beam trie: compact SID output head on
+[2026-12-28 14:46:58 PID1635] Beam decode graphs captured for [1800, 3600, 5400, 7200, 9000, 10800, 12600, 14400] rows (compact trie head on, shared-context attention on).
+ARM {"shape": "qualification", "pair": 2, "arm": "post", "completed": 128, "elapsed_s": 3.3939738540000235, "qps": 37.71390278954079, "p50_ms": 227.81381750007768, "p95_ms": 254.7861141500789, "p99_ms": 286.9740278699908}
+PARITY {"shape": "qualification", "pair": 2, "matched": 79, "total": 128}
+Saved qualification results to pr58013_results.json
+[2026-12-28 14:47:07 PID1636] Beam trie: compact SID output head on
+[2026-12-28 14:47:13 PID1636] Beam decode graphs captured for [2000, 4000, 6000, 8000, 10000, 12000, 14000, 16000] rows (compact trie head on, shared-context attention on).
+ARM {"shape": "hiring", "pair": 2, "arm": "post", "completed": 128, "elapsed_s": 4.818646349000005, "qps": 26.56347669643018, "p50_ms": 290.9069569999474, "p95_ms": 347.1514901000319, "p99_ms": 347.39441128995736}
+PARITY {"shape": "hiring", "pair": 2, "matched": 66, "total": 128}
+Saved hiring results to pr58013_results.json
+Stopping app - local entrypoint completed.
+✓ App completed. View run at https://modal.com/apps/cudaerrorunkown/main/ap-mbRsfxZDE7PHqw3kLSsveD
+(ella) mayaagar@mayaagar-mn7509 notes % 

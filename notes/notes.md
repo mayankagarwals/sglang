@@ -8,7 +8,14 @@ Optimized wide-beam search output serialization in SGLang through GPU-side token
  modal run benchmark_pr_58013_modal.py  --output pr58013_results.json
 ```
 A run's json in output file is stored in pr58013_results.json
-Moreover, raw terminal output from running command can be seen in notes/sample-output-bench.txt
+Moreover, raw terminal output from running command can be seen in notes/sample-output-terminal.txt
+
+
+We also run it in parity mode using 
+```
+modal run benchmark_pr_58013_modal.py  --output pr58013_parity.json --parity-controls
+```
+Both the parity json and terminal output (sample_output-terminal-parity.txt) are available in notes
 
 ## Approximate E2E flow
 
