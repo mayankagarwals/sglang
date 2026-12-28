@@ -2,6 +2,13 @@
 
 Optimized wide-beam search output serialization in SGLang through GPU-side token compaction and packed ZMQ IPC buffers, improving H200 inference throughput by 27% and reducing P95 latency by 25% on LinkedIn's Hiring Assistant workload while preserving exact output parity. (PR)
 
+
+## How to measure 
+```
+ modal run sglang-beam-packed-ipc/benchmark.py \
+  --patch https://github.com/sgl-project/sglang/pull/58013.patch
+```
+
 ## Approximate E2E flow
 
 ```text
