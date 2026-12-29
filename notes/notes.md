@@ -60,6 +60,171 @@ HTTP Response
 
 We don't need to understand the rest of the code in depth. A `ScheduleBatch` object (what `running_batch` refers to) holds a list of `req` objects, each with a beam group attached. Each `req` object stays alive while its request runs.
 
+### Payload & dtype trace (Request → HTTP Response)
+
+Using the Hiring Assistant shape with `n = 3` (`252` prompt tokens, `beam_width = 2000`, `max_new_tokens = 3`, returning the top `3` beams so `completion_tokens = 3 × 3 = 9`):
+
+#### 0. Input (`POST /generate`)
+
+```bash
+curl -s http://127.0.0.1:30000/generate \
+  -H "Content-Type: application/json" \
+  -d '{
+    "input_ids": [2000, 2001, "... 252 tokens ..."],
+    "sampling_params": {
+      "max_new_tokens": 3,
+      "ignore_eos": true,
+      "beam_width": 2000,
+      "n": 3
+    }
+  }'
+```
+
+#### 1. Scheduler — `process_batch_result_decode()`
+
+- **Type received:** `(batch: ScheduleBatch, result: GenerationBatchResult)`
+  - `result` carries the GPU forward step metadata (`logits_output`, `next_token_ids`, `copy_done`).
+  - The full `beam_width = 2000` winning tensors are on GPU inside `req.beam_group` (staged during `run_batch`):
+
+```python
+group._device_final_tokens        # torch.Tensor, dtype=int64,   device=cuda, shape=[2000, 3] (48,000 B on GPU)
+# [[20042, 28738, 36911],
+#  [20042, 28738, 36912],
+#  [20042, 28738, 36915],
+#  ... 1,997 more rows ...]
+
+group._device_final_cum_logprobs  # torch.Tensor, dtype=float32, device=cuda, shape=[2000]
+# [-42.695526, -43.530873, -44.102460, ...]   # ÷ 3 -> -14.231842, -14.510291, -14.700820
+```
+
+- **Before (`finalize()`):**
+  - Copied all `2,000` rows of `int64[2000, 3]` (`48,000` B) to CPU and converted both tensors to Python lists via `.tolist()`.
+  - Built `2,000` `BeamResult` objects in a Python loop (normalizing `cum / 3` one by one) and ran `results.sort(...)` even though GPU `topk(sorted=True)` already sorted them.
+- **After (`finalize_packed()`):**
+  - Normalizes scores in one vectorized NumPy divide (`<f8`) and checks order in `O(beam_width)`, only sorting if out of order.
+  - Slices tokens to `[:3]` and casts `int64 → int32` **on the GPU** before copying to CPU (`48,000` B → `36` B D2H).
+  - Stores a single `PackedBeamOutput` (`msgspec.Struct`) with zero `BeamResult` objects:
+    - `tokens_bytes`: `bytes` — flat little-endian `int32` (`<i4`), shape `(3, 3)` → `36` bytes
+    - `scores_bytes`: `bytes` — flat little-endian `float64` (`<f8`), shape `(3,)` → `24` bytes
+
+#### 2. Scheduler → DetokenizerManager (ZMQ #1)
+
+- **Type sent:** `BatchTokenIDOutput` (`msgspec.Struct`, msgpack-encoded)
+- **Before (`BeamSearchOutput`):**
+  - `pack_beam_search_output()` looped over `final_results[:3]` to allocate `3` `BeamSearchSequence` structs and `3` separate `finish_reason` dicts (plus unused `cum_logprob`).
+  - `beam_completion_tokens()` summed `len(seq.tokens)` across every struct in Python.
+  - `msgpack_encode()` traversed and framed every nested struct, list, float, and dict on the scheduler thread. *(At `n = 2000` across 8–10 concurrent requests, that was 16k–20k structs and stalled `stream_output` for >22 ms.)*
+- **After (`PackedBeamOutput`):**
+  - `pack_beam_search_output()` reuses `group.packed_final` in `O(1)`, attaches **one shared `finish_reason` dict**, and omits unused `cum_logprob`.
+  - `beam_completion_tokens()` is just `num_beams * seq_len` (`3 * 3 = 9`).
+  - `msgpack_encode()` does no per-beam traversal — it writes a binary header and `memcpy`s the two byte blobs (`36` B + `24` B) directly into ZMQ.
+
+```json
+{
+  "rids": ["req-0"],
+  "finished_reasons": [{ "type": "length", "length": 3 }],
+  "completion_tokens": [9],
+  "beam_search_output": [
+    {
+      "__type__": "PackedBeamOutput",
+      "tokens_bytes": "<36 raw bytes: int32[3, 3] -> [[20042, 28738, 36911], [20042, 28738, 36912], [20042, 28738, 36915]]>",
+      "scores_bytes": "<24 raw bytes: float64[3]  -> [-14.231842, -14.510291, -14.700820]>",
+      "num_beams": 3,
+      "seq_len": 3,
+      "finish_reason": { "type": "length", "length": 3 },
+      "texts": null
+    }
+  ]
+}
+```
+
+#### 3. DetokenizerManager → TokenizerManager (ZMQ #2)
+
+- **Type sent:** `BatchStrOutput` (`msgspec.Struct`, msgpack-encoded)
+- **Before (`BeamSearchOutput`):**
+  - Msgpack reconstructed all `BeamSearchSequence` structs on receive.
+  - `decode_beam_search_output()` ran `trim_matched_stop()` on every beam, called `tokenizer.batch_decode()`, set `beam.text` on each struct, and re-serialized every nested struct into `BatchStrOutput`.
+- **After (`PackedBeamOutput`):**
+  - Msgpack decodes one `PackedBeamOutput` (no per-beam struct reconstruction).
+  - Skips per-beam stop-token trimming (fixed-length device-history beams always finish by length), views `tokens_bytes` as `int32[3, 3]` via `np.frombuffer`, runs `tokenizer.batch_decode()`, and attaches `texts` (`List[str]`).
+  - Forwards `tokens_bytes` and `scores_bytes` untouched as raw bytes.
+
+```json
+{
+  "rids": ["req-0"],
+  "finished_reasons": [{ "type": "length", "length": 3 }],
+  "output_strs": ["<decoded leader placeholder>"],
+  "completion_tokens": [9],
+  "beam_search_output": [
+    {
+      "__type__": "PackedBeamOutput",
+      "tokens_bytes": "<same 36 raw bytes: int32[3, 3]>",
+      "scores_bytes": "<same 24 raw bytes: float64[3]>",
+      "num_beams": 3,
+      "seq_len": 3,
+      "finish_reason": { "type": "length", "length": 3 },
+      "texts": [
+        "<decoded text of beam 0>",
+        "<decoded text of beam 1>",
+        "<decoded text of beam 2>"
+      ]
+    }
+  ]
+}
+```
+
+*(If `--skip-tokenizer-init` is enabled, DetokenizerManager is skipped and TokenizerManager receives `BatchTokenIDOutput` directly without `texts`.)*
+
+#### 4. TokenizerManager → HTTP Response
+
+- **Type returned:** Python `dict` (built by `_build_beam_search_out_dict()` + `build_beam_search_out()`) → JSON (`SGLangORJSONResponse` via `orjson_response()`)
+- **Before:** Msgpack reconstructed all `BeamSearchSequence` structs a second time, and `_build_beam_search_out_dict()` iterated over them, copying each `beam_seq.tokens` list into a response dict.
+- **After:** Msgpack decodes one `PackedBeamOutput`; `_build_beam_search_out_dict()` unpacks `tokens_bytes` (`<i4` → `List[List[int]]`) and `scores_bytes` (`<f8` → `List[float]`) in bulk via `np.frombuffer(...).tolist()`, pairs them with `texts` and shallow copies of the single `finish_reason` dict, and produces the **exact same HTTP JSON** (full output parity):
+
+```json
+{
+  "text": "<decoded text of top beam>",
+  "output_ids": [20042, 28738, 36911],
+  "meta_info": {
+    "id": "...",
+    "prompt_tokens": 252,
+    "completion_tokens": 9,
+    "e2e_latency": 0.123,
+    "finish_reason": { "type": "length", "length": 3 },
+    "sequence_score": -14.231842,
+    "beam_results": [
+      {
+        "output_ids": [20042, 28738, 36911],
+        "text": "<decoded text of beam 0>",
+        "meta_info": {
+          "id": "...",
+          "prompt_tokens": 252,
+          "completion_tokens": 9,
+          "finish_reason": { "type": "length", "length": 3 },
+          "sequence_score": -14.231842
+        }
+      },
+      {
+        "output_ids": [20042, 28738, 36912],
+        "text": "<decoded text of beam 1>",
+        "meta_info": {
+          "finish_reason": { "type": "length", "length": 3 },
+          "sequence_score": -14.510291
+        }
+      },
+      {
+        "output_ids": [20042, 28738, 36915],
+        "text": "<decoded text of beam 2>",
+        "meta_info": {
+          "finish_reason": { "type": "length", "length": 3 },
+          "sequence_score": -14.700820
+        }
+      }
+    ]
+  }
+}
+```
+
 ### Example at the third decode step
 
 ```python
@@ -94,8 +259,8 @@ group._device_final_cum_logprobs = tensor([
 The old path used `finalize()`.
 
 ```python
-token_rows = self._device_final_tokens.tolist()
-cum_logprobs = self._device_final_cum_logprobs.tolist()
+token_rows = self._device_final_tokens.tolist() # [2000,3]
+cum_logprobs = self._device_final_cum_logprobs.tolist() # [2000]
 
 results = [
     BeamResult(
@@ -131,7 +296,7 @@ Both cum_logprob and matched_token being sent before are not needed in this path
 
 ### Where did we save time?
 
-- **GPU-to-CPU transfer.** On the already-sorted path, slice to the 10 requested beams and cast their token IDs to `int32` on the GPU. In this example, the token transfer drops from 6,144 bytes (`256 × 3` `int64` IDs) to 120 bytes (`10 × 3` `int32` IDs).
+- **GPU-to-CPU transfer.** On the already-sorted path, slice to the n requested beams and cast their token IDs to `int32` on the GPU. In this example, the token transfer drops from 6,144 bytes (`256 × 3` `int64` IDs) to 120 bytes (`10 × 3` `int32` IDs).
 - **Python object creation.** Skip creating 256 Python token lists and 256 scheduler-local `BeamResult` objects. `finalize_packed()` builds one packed result with a token buffer and a score buffer.
 - **Score normalization.** All 256 cumulative log probabilities still move to the CPU. One NumPy operation normalizes them in place of 256 individual Python calculations.
 - **Sorting.** Check the score order in a single pass and sort only if a score is out of order.
@@ -145,6 +310,7 @@ beam_score = cum_logprob / (num_tokens_generated ** length_penalty)
 ```
 
 Dividing every score by the same positive number preserves their ranking.
+Scores are already sorted in `group._device_final_cum_logprobs` (that's how we have top 2000)
 
 ## Optimization 2 — Columnar output over ZMQ
 
