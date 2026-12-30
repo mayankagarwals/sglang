@@ -641,6 +641,11 @@ class BeamCoordinator(msgspec.Struct, kw_only=True):
         leader = group.leader
         if group.device_history:
             # Device-history groups are fixed-length and never end on stop tokens.
+            '''
+            the status quo is to check the top token all the time
+            But with device history, it is not possible , it will always finish at length 
+            
+            '''
             group.packed_final = group.finalize_packed()
             leader.finish_outside_step(FINISH_LENGTH(length=group.num_committed))
         else:

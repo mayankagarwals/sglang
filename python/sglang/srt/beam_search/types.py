@@ -65,5 +65,5 @@ class PackedBeamOutput(msgspec.Struct, tag=True, array_like=True, omit_defaults=
     scores_bytes: bytes
     num_beams: int
     seq_len: int
-    finish_reason: Optional[Dict[str, Any]] = None
-    texts: Optional[List[str]] = None
+    finish_reason: Optional[Dict[str, Any]] = None # sample: {"type": "length"}
+    texts: Optional[List[str]] = None # decoded texts

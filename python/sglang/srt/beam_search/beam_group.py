@@ -363,10 +363,20 @@ class BeamGroup:
         # Check if scores are out of descending order: the O(n) guard handles unsorted
         # FinalSelect inputs (direct callers or a future sorted=False top-k).
         if total > 1 and bool(np.any(scores[:-1] < scores[1:])):
+            # argsort(-scores) returns indices sorting highest-score-first so we can reorder both toks and scores together;
+            # kind="stable" preserves tie order to match Python's Timsort in finalize().
             order = np.argsort(-scores, kind="stable")[:k]
+            '''
+            self._device_final_tokens has Shape: [beam_width, seq_len]. dtype: torch.int64
+            '''
             toks = self._device_final_tokens.to(dtype=torch.int32).cpu().numpy()[order]
             scores = scores[order]
         else:
+            # Note how while we moved all scores to cpu, we only move k tokens. k tokens are sliced, cast to int32 on gpu
+            # and then moved to cpu. The casting might require an additional kernel unless it is merged. That is a tradeoff
+            # as we also do less bytes transfer.
+            # An argument to have it on gpu is : scaling to longer sequencs better (as seq_len grows the traffic will grow)
+            # at current sequence both are very low. 2000*3*4 bytes vs 2000*3*8 bytes
             toks = self._device_final_tokens[:k].to(dtype=torch.int32).cpu().numpy()
             scores = scores[:k]
         toks = np.ascontiguousarray(toks, dtype=PACKED_TOKEN_DTYPE)

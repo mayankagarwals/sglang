@@ -134,4 +134,5 @@ tokens = np.frombuffer(
 
 ### Code changes
 
-Compare diff of this branch against the code before merge. you will see the diff + comments. 
+Read this - has comments 
+https://github.com/sgl-project/sglang/compare/92ee01a5a67fc671ac729f4ef078a200c3763002...mayankagarwals:beam-packed-ipc-notes?expand=1
