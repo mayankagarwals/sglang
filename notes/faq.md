@@ -64,3 +64,74 @@ while True:
 16. What would be your next steps of optimization? 
 - We can skip detokenization, that is an unnecessary hurt because the workload doesn't require it 
 
+17. GR theory: What is generative retrieval?, Why does this workload require a beam width of 2,000? 
+
+18. How does beam search work?
+
+19. how does online softmax work? In conjuction how does flash attention work. 
+
+
+### GPU side token compaction
+
+20. Is the casting optimization significant for this particular workload? Why cast on the GPU rather than the CPU? Does GPU-side casting require an additional kernel?
+
+-  2k sequence * 3 returned tokens * 8 bytes each * 8 concurrent requests = 384KB. in int32 that is 192Kb even if you dont do gpu side token compaction . this is microseconds. But good health to have 
+- Allows you to reduce data transfer but yes it will take additional kernel unless fused
+
+21. Why were token IDs originally represented as int64?
+- Token IDs are produced by torch.topk(). api returns int64 
+
+22. Why is converting to int32 safe?
+- 152k vocab fits in singed int (2^31-1 = 2.15B)
+
+
+### Packed IPC representation
+
+1. What exactly was the previous representation of a beam search result?
+List of
+```
+class BeamSearchSequence:
+    token_ids: List[int]
+    score: float
+    finish_reason: dict # {"type": "length"}
+```
+
+2. What is your new representation, and why is it more efficient?
+
+```
+class PackedBeamOutput:
+    token_ids: bytes       # contiguous int32 buffer
+    scores: bytes          # contiguous float64 buffer
+    finish_reason: dict    # shared across all beams
+    # Shape metadata and optional decoded texts
+```
+
+The number of GC-tracked objects in the IPC representation fell by approximately 1,000×. (we merged 2000 lists into 1 list of 2000 ints)
+
+3. Why use a flat byte buffer instead of a NumPy array or a PyTorch tensor?
+
+- Python bytes is natively supported by both Pickle and Msgpack. NumPy arrays and PyTorch tensors require additional serialization handling. Numpy arrays and tensors have metadata we dont need
+
+4. How do you reconstruct the shape of the token buffer on the receiving side?
+
+```
+tokens = np.frombuffer(
+    token_buffer,
+    dtype=np.int32
+).reshape(num_return_sequences, seq_len)
+```
+
+5. Does np.frombuffer() allocate memory or create a view?
+- view
+
+6. Does converting an array to bytes introduce another memory copy?
+
+### Profling
+
+1. when to use pyspy vs torch profile
+- pyspy for application logic, torch profile for cpu/gpu interaction or kernel details (python function breakdown is supported but not its strength)
+
+
+### Code changes
+
+Compare diff of this branch against the code before merge. you will see the diff + comments. 

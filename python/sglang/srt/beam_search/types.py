@@ -35,13 +35,18 @@ class BeamSearchSequence(msgspec.Struct, omit_defaults=True):
     beam_score: Optional[float] = None  # length-normalized; the sort key
 
 
-# Wire dtypes for PackedBeamOutput buffers :
-# - "<i4" (little-endian int32): halves D2H transfer and IPC size vs int64
-#   while covering all practical vocab sizes (< 2^31); explicit "<" makes raw
-#   tobytes()/frombuffer() independent of host endianness.
-# - "<f8" (little-endian float64): matches Python float precision when dividing
-#   cum_logprob by num_tokens**length_penalty so packed scores match finalize()
-#   without float32 rounding loss.
+# Wire dtypes for PackedBeamOutput raw byte buffers (tobytes()/frombuffer()):
+# - "<" (wire contract, not an optimization): explicitly declares little-endian
+#   byte order (least-significant byte first) instead of leaving it to each
+#   host's implicit default. Because msgpack only sees opaque raw bytes here,
+#   both sides need an explicit byte-order contract; little-endian costs nothing
+#   (no copy or byte-swap) on x86/ARM GPU servers as they natively store numbers
+#   in little-endian. Used on both the sending and receiving ends.
+# - "i4" (int32, optimization): halves D2H transfer and IPC size vs int64
+#   while covering all practical vocab sizes (< 2^31).
+# - "f8" (float64, parity): matches Python float precision when dividing
+#   cum_logprob by num_tokens**length_penalty so finalize_packed() scores match
+#   finalize() without float32 rounding loss.
 PACKED_TOKEN_DTYPE = "<i4"
 PACKED_SCORE_DTYPE = "<f8"
 

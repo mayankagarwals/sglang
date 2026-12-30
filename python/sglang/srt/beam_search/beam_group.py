@@ -328,7 +328,32 @@ class BeamGroup:
         k = min(self.num_return, self.beam_width, total)
         if k <= 0:
             return None
+        '''
+        Why do this normalization? 
+        When beams stop at different lengths, their cum_logprobs will be different
+        even if they are equally good.
+        '''
         denom = float(self.num_committed**self.length_penalty)
+        '''
+        What does the .cpu() do : 
+            It moves the tensor to the cpu. Issues D2H copy and blocks CPU thread until copy completes so host memory is safe to read 
+        What is the dtype of .cpu() return 
+            torch.tensor on device="cpu" with same shape and dtype as input tensor
+            for _device_final_cum_logprobs it is 
+            shape: [beam_width] (e.g., [2000] for Hiring, [1800] for Qualification)
+            Dtype: torch.float32
+        Why is it needed before .numpy():
+            NumPy can only wrap CPU memory — calling .numpy() directly on a CUDA tensor raises a TypeError.
+        What does .numpy() do 
+            .numpy() creates a zero-copy NumPy view of that CPU buffer
+        What is output of .numpy()
+            np.ndarray (a zero-copy view over the CPU PyTorch tensor's buffer) with the same shape and native-endian dtype
+        Can np.ascontiguousarray work without .numpy()
+            Yes. calling .numpy() is just explicit PyTorch idiom so the zero-copy Torch→NumPy handoff is obvious
+        Why do we need np.ascontiguousarray?
+            1. establish dtype , endianness 
+            2. scores is in float32, converts to float64
+        '''
         scores = (
             np.ascontiguousarray(
                 self._device_final_cum_logprobs.cpu().numpy(), dtype=PACKED_SCORE_DTYPE
