@@ -334,12 +334,15 @@ class BeamCoordinator(msgspec.Struct, kw_only=True):
         if user_params.ignore_eos:
             return []
         stop_ids = set(user_params.stop_token_ids or ())
-        stop_ids |= set(req.eos_token_ids or ())
-        tokenizer = req.tokenizer
-        if tokenizer is not None:
-            if getattr(tokenizer, "eos_token_id", None) is not None:
-                stop_ids.add(tokenizer.eos_token_id)
-            stop_ids |= set(getattr(tokenizer, "additional_stop_token_ids", None) or ())
+        if not getattr(user_params, "stop_token_ids_only", False):
+            stop_ids |= set(req.eos_token_ids or ())
+            tokenizer = req.tokenizer
+            if tokenizer is not None:
+                if getattr(tokenizer, "eos_token_id", None) is not None:
+                    stop_ids.add(tokenizer.eos_token_id)
+                stop_ids |= set(
+                    getattr(tokenizer, "additional_stop_token_ids", None) or ()
+                )
         # Out-of-vocab ids never match; past int64 they would break BeamGroup's tensor.
         return sorted(t for t in stop_ids if 0 <= t < vocab_size)
 
@@ -641,12 +644,13 @@ class BeamCoordinator(msgspec.Struct, kw_only=True):
         leader = group.leader
         if group.device_history:
             # Device-history groups are fixed-length and never end on stop tokens.
+
             '''
             the status quo is to check the top token all the time
             But with device history, it is not possible , it will always finish at length 
             
             '''
-            group.packed_final = group.finalize_packed()
+            group.final_results = group.finalize_packed()
             leader.finish_outside_step(FINISH_LENGTH(length=group.num_committed))
         else:
             group.final_results = group.finalize()
@@ -662,9 +666,7 @@ class BeamCoordinator(msgspec.Struct, kw_only=True):
 
     def _abort_group(self, group: BeamGroup) -> None:
         group.state = BeamGroupState.FINISHED
-        # Clear both result slots so pack_beam_search_output emits None on abort.
-        group.final_results = []
-        group.packed_final = None
+        group.final_results = None
         leader = group.leader
         # The group takes over the leader's requested finish as its reason.
         reason = leader.to_finish or FINISH_ABORT("Beam group aborted.")
@@ -680,9 +682,7 @@ class BeamCoordinator(msgspec.Struct, kw_only=True):
         if group is None or group.retired:
             return
         group.state = BeamGroupState.FINISHED
-        # Clear both result slots so pack_beam_search_output emits None if streamed.
-        group.final_results = []
-        group.packed_final = None
+        group.final_results = None
         self._retire_group(group)
 
     def _free_member_rows(self, group: BeamGroup) -> None:
