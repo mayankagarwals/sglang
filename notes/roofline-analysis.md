@@ -10,10 +10,14 @@ $$T_{\text{wave}} = \max(T_{\text{math}},\; T_{\text{HBM}}) + T_{\text{host (uno
 
 1. **H200 ridge point:** `989 TFLOP/s ÷ 4.8 TB/s ≈ 200` tokens (`B_crit`).
 2. **Wave shape:** 1 prefill (`8 × 252 ≈ 2k` tok) + 2 wide decode steps (`B = 8 × 2,000 = 16,000` rows each) = **`~34k` tokens/wave**.
-3. **Three GPU components per wave:**
+3. **Two GPU components per wave:**
 
-   - **MLP + QKV/O projections (`B = 16,000 ≫ 200`, compute-bound):**
-     `2 × 1.4B params × 34k tok ≈ 96 TFLOPs ÷ 989` ≈ **`~100 ms`**.
+   - **Linear layers — MLP + QKV/O + LM Head (compute-bound in both prefill & decode):**
+     - For any BF16 linear layer `[B, D] × [D, F]`, compute is `2 · B · D · F` FLOPs and weight HBM transfer is `2 · D · F` bytes → arithmetic intensity $I = \frac{2BDF}{2DF} = \mathbf{B}$.
+     - Both prefill (`B = 2,016 > 206`) and wide-beam decode (`B = 16,000 > 206`) exceed the H200 ridge point → **compute-bound**.
+     - **Compact Trie-Head** streams `logsumexp` (FlashAttention-style) and keeps only the active codebook slice for masking/`topk`, so the LM head (`0.31B` params = ~18% of `Qwen3-1.7B` due to the 152k vocab — unlike 70B+ models where it's ~1%) also stays a compute-bound linear layer.
+     - Counting total `1.7B` params on the 2 decode steps (`32k` tok) + `1.4B` non-embedding params on prefill (`2k` tok):
+       `(2 × 1.72B × 32k + 2 × 1.41B × 2k) ≈ 116 TFLOPs ÷ 989` ≈ **`~117 ms`** (+ `~3–5 ms` compact trie masking/`topk` ≈ **`~120 ms`**).
 
    - **Attention (negligible in both memory and compute):**
      - *KV cache per token (BF16, $L=28$, $n_{\text{kv}}=8$, $d_{\text{head}}=128$):*
@@ -28,12 +32,8 @@ $$T_{\text{wave}} = \max(T_{\text{math}},\; T_{\text{HBM}}) + T_{\text{host (uno
        - **Ratio:** $\dfrac{2Td}{16d^2} = \mathbf{\dfrac{T}{8d}}$ (prefill) and $\dfrac{4Td}{16d^2} = \mathbf{\dfrac{T}{4d}}$ (decode).
        - At `T = 252, d = 2,048`: `252 / (4 × 2,048) ≈ 3%` (`~2 ms`) → **negligible vs. MLP**.
 
-   - **LM Head + Trie Scoring (compute-bound via Compact Trie-Head):**
-     - **Compact Trie-Head** uses a **FlashAttention-style streaming `logsumexp`** over the vocabulary (never materializing `[B, V]` in HBM) and keeps only the compact `[16k, 8k]` codebook slice for masking/`topk` — so the LM head stays **compute-bound** on `2 · B · d · V`.
-     - Across 2 decode steps: `2 × (2 × 16k × 2,048 × 152k) ≈ 20 TFLOPs ÷ 989` ≈ **`~20–25 ms`**.
-
 4. **The Punchline (GPU vs. Host Roof):**
-   - **GPU floor:** `~100 + ~2 + 25` ≈ **`~125 ms`** at 100% MFU (**`~220 ms`** realistic at ~55% MFU).
+   - **GPU floor:** `~120 + ~2` ≈ **`~122 ms`** at 100% MFU (**`~220 ms`** realistic at ~55% MFU).
    - **Measured Pre-PR:** **`354 ms/wave`** → **~130 ms was unoverlapped Python CPU/IPC (`T_host`)**, not GPU!
    - **Post-PR #58013:** **`303 ms/wave`** (−51 ms, **+17% QPS** on 1.7B; **+32% QPS** on 0.6B Qualification, where fixed `T_host` is an even bigger slice of the smaller model's ~115 ms GPU time).
    - **Remaining ~80 ms gap** is still `T_host` (detokenizing 16k SIDs + building ~48k Python JSON dicts on the HTTP event loop) — proving the next wins are host-side, not CUDA kernels.
@@ -68,36 +68,32 @@ Each wave runs **1 prefill** ($G \times S$ tokens) + **2 wide-beam decode steps*
 
 ---
 
-## 3. Component Roofline per Wave
+## 3. Component Roofline per Wave — Hiring (`Qwen3-1.7B`)
 
 ### A. MLP + Attention Projections (Weight Matmuls) — **Compute-Bound**
-Unlike normal decode at concurrency 8 ($T = 8 \ll 206$, deeply memory-bound), wide-beam decode processes **$T = 14{,}400\text{–}16{,}000 \gg 206$** tokens per step — **firmly compute-bound**:
+For any BF16 linear layer `X [B, D] @ W [D, F]`, FLOPs are $2 \cdot B \cdot D \cdot F$ and reading the BF16 weight matrix transfers $2 \cdot D \cdot F$ bytes (2 bytes/param), so arithmetic intensity simplifies directly to the token batch size $B$:
 
-$$T_{\text{math, matmul}} = \frac{2 \cdot N_{\text{non-embed}} \cdot T_{\text{wave}}}{C_{\text{peak}}}$$
+$$AI_{\text{linear}} = \frac{2 \cdot B \cdot D \cdot F}{2 \cdot D \cdot F} = \mathbf{B}\text{ FLOPs/byte}$$
 
-- **Qualification (0.6B):** $2 \times 0.44\text{B} \times 42{,}024 = 37.0\text{ TFLOPs} \;\Rightarrow\; \mathbf{37.4\text{ ms}}$
-- **Hiring (1.7B):** $2 \times 1.41\text{B} \times 34{,}016 = 95.9\text{ TFLOPs} \;\Rightarrow\; \mathbf{97.0\text{ ms}}$
+A linear layer is compute-bound whenever $B > B_{\text{crit}} \approx 206$. Unlike normal decode at concurrency 8 ($B = 8 \ll 206$, deeply memory-bound), both **prefill** ($B = 8 \times 252 = 2{,}016 > 206$) and **wide-beam decode** ($B = 8 \times 2{,}000 = 16{,}000 \gg 206$) sit well past the ridge point — **firmly compute-bound**:
 
-*(Weight HBM read time across 3 steps is tiny: $3 \times 0.88\text{ GB} / 4.8\text{ TB/s} = 0.55\text{ ms}$ for 0.6B, $1.76\text{ ms}$ for 1.7B.)*
+$$T_{\text{linear}} = \frac{2 \cdot N_{\text{non-embed}} \cdot T_{\text{wave}}}{C_{\text{peak}}}$$
+
+- **Hiring (`Qwen3-1.7B`):** $2 \times 1.41\text{B} \times 34{,}016 = 95.9\text{ TFLOPs} \;\Rightarrow\; \mathbf{97.0\text{ ms}}$
 
 ### B. Attention ($QK^T$ and $PV$ over KV Cache) — **HBM-Bound → Compute-Bound via Shared-Context Attention**
-Each decode step attends $B_{\text{dec}}$ beams against their prompt KV cache:
+Covering **both prefill and the 2 decode steps** (`28.2 MB` KV cache per 252-token prompt; $4 \cdot L \cdot n_q \cdot d_{\text{head}} = 4 \times 28 \times 16 \times 128 = 229{,}376$ FLOPs per query–KV pair):
 
-- **Without Shared-Context Attention** (each beam re-reads its prompt KV independently):
-  - **Qualification:** $2 \text{ steps} \times 14{,}400 \times 185\text{ MB} = \mathbf{5.33\text{ TB}} \;\Rightarrow\; \mathbf{1{,}110\text{ ms}}$ HBM time!
-  - **Hiring:** $2 \text{ steps} \times 16{,}000 \times 28.2\text{ MB} = \mathbf{902\text{ GB}} \;\Rightarrow\; \mathbf{188\text{ ms}}$ HBM time!
-- **Attention math time** ($2 \cdot d_{\text{head}}$ FLOPs for $QK^T$ + $2 \cdot d_{\text{head}}$ for $PV$ = $4 \cdot L \cdot n_q \cdot d_{\text{head}} = 4 \times 28 \times 16 \times 128 = 229{,}376$ FLOPs per query–KV pair):
-  - **Qualification:** prefill ($8 \times \frac{1{,}653^2}{2} \times 229{,}376 = 2.51\text{ TFLOPs} \Rightarrow 2.5\text{ ms}$) + 2 decode steps ($2 \times 14{,}400 \times 1{,}653 \times 229{,}376 = 10.92\text{ TFLOPs} \Rightarrow 11.0\text{ ms}$) = **13.5 ms**.
-  - **Hiring:** prefill ($8 \times \frac{252^2}{2} \times 229{,}376 = 0.06\text{ TFLOPs} \Rightarrow 0.06\text{ ms}$) + 2 decode steps ($2 \times 16{,}000 \times 252 \times 229{,}376 = 1.85\text{ TFLOPs} \Rightarrow 1.87\text{ ms}$) = **~1.9 ms** ($\approx 2.0\text{ ms}$).
-- **With Shared-Context Attention** (read prompt KV once per tile of $T_b = 128$ beams):
-  - HBM reads drop **$128\times$**:
-    - **Qualification:** $41.6\text{ GB} / 4.8\text{ TB/s} = \mathbf{8.7\text{ ms}}$ HBM vs. **13.5 ms** attention math → **compute-bound at ~13.5 ms** (~80× faster than naive!).
-    - **Hiring:** $7.0\text{ GB} / 4.8\text{ TB/s} = \mathbf{1.5\text{ ms}}$ HBM vs. **~1.9 ms** attention math → **~1.9 ms**.
+- **Prefill (`8` prompts of `252` tokens):** writes each prompt's KV cache once (`8 × 28.2 MB = 226 MB` → `< 0.05 ms` HBM) and runs causal attention ($8 \times \frac{252^2}{2} \times 229{,}376 = 0.06\text{ TFLOPs} \Rightarrow \mathbf{0.06\text{ ms}}$) — negligible.
+- **2 wide-beam decode steps (`B = 16,000` beams attending to their `28.2 MB` prompt KV cache):**
+  - *Without Shared-Context Attention* (each beam re-reads its prompt KV independently): $2 \text{ steps} \times 16{,}000 \times 28.2\text{ MB} = \mathbf{902\text{ GB}} \;\Rightarrow\; \mathbf{188\text{ ms}}$ HBM time.
+  - *With Shared-Context Attention* (read prompt KV once per tile of $T_b = 128$ beams): HBM reads drop **$128\times$** to $7.0\text{ GB} / 4.8\text{ TB/s} = \mathbf{1.5\text{ ms}}$.
+  - *Decode attention math:* $2 \times 16{,}000 \times 252 \times 229{,}376 = 1.85\text{ TFLOPs} \;\Rightarrow\; \mathbf{1.87\text{ ms}}$.
+- **Total wave attention time (prefill + 2 decode steps):** $\max(1.5\text{ ms HBM},\; 1.93\text{ ms math}) \approx \mathbf{1.9\text{ ms}}$ (negligible).
 
 ### C. Unembedding (LM Head) + Trie Scoring — **Memory-Bound Logit Passes → Compact via Trie-Head**
 
-Full vocab $V = 151{,}936$, hidden dim $d = 2{,}048$ (1.7B Hiring) or $1{,}024$ (0.6B Qualification).
-Walking through **Hiring** ($B = 8 \times 2{,}000 = 16{,}000$ rows per decode step, 2 decode steps per wave):
+Full vocab $V = 151{,}936$, hidden dim $d = 2{,}048$, decode batch $B = 8 \times 2{,}000 = 16{,}000$ rows per step (2 decode steps per wave):
 
 #### Naive dense logits (`[B, V]`)
 
@@ -125,7 +121,6 @@ Walking through **Hiring** ($B = 8 \times 2{,}000 = 16{,}000$ rows per decode st
   - Keeps only the current depth's codebook `[B, codebook_size]` = `[16000, 8192]` FP32 = **524 MB** (**18.5× smaller** than 9.72 GB).
   - Runs `trie mask → topk` directly on those raw codebook logits (safe since subtracting a per-row constant preserves rank), then subtracts the streamed full-vocab `logsumexp` scalar only from the `topk` winners (`< 1 ms` HBM + small kernel overhead $\approx 3\text{–}5\text{ ms}$).
 - **Total for Hiring (2 decode steps):** `20.1 ms` (streamed projection math) + `~3–5 ms` (compact `[16000, 8192]` scoring & `topk`) $\approx$ **~20–25 ms/wave**.
-- *(Qualification at $B = 14{,}400, d = 1{,}024, C = 256$: `9.0 ms` math + tiny `14.7 MB` compact scoring $\approx$ **~10–15 ms/wave**.)*
 
 ---
 
