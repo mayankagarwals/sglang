@@ -664,8 +664,19 @@ class BeamCoordinator(msgspec.Struct, kw_only=True):
         self._free_member_rows(group)
         self._retire_group(group)
 
+    '''
+    : called when a running beam request is aborted mid-decode
+    '''
     def _abort_group(self, group: BeamGroup) -> None:
         group.state = BeamGroupState.FINISHED
+        '''
+        This was empty result before. 
+        With our change the right default is none
+        this is on the req object right. why does it matter , would w enot get rid of the req object altogether
+            stream_output() still runs on an aborted req before req is discarded:
+            The Scheduler still has to emit a final abort message (FINISH_ABORT) so TokenizerManager / the client doesn't hang.
+            stream_output() checks if req.beam_group is not None: pack_beam_search_output(req). Setting group.final_results = None guarantees no stale/partial beam results are sent with the abort.
+        '''
         group.final_results = None
         leader = group.leader
         # The group takes over the leader's requested finish as its reason.
@@ -675,6 +686,9 @@ class BeamCoordinator(msgspec.Struct, kw_only=True):
         self._free_member_rows(group)
         self._retire_group(group)
 
+    '''
+    called when a beam request ends outside the decode commit path (e.g., aborted while still in the waiting queue, or retracted due to KV memory pressure)
+    '''
     def retire_group(self, req: Req) -> None:
         """Leader ended outside the commit path -- retracted, or aborted while
         still queued. Member rows, if any, were released by the caller."""
