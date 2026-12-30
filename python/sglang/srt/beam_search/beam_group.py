@@ -99,6 +99,11 @@ class BeamGroup:
         self.num_generated = 0
         self.num_committed = 0
         self.completed: List[CompletedBeam] = []
+        '''
+        Instead of checking it downstream with getattr
+        we just define this variable 
+        Its a simple cleanup for cleaner code
+        '''
         self.final_results: Optional[Union[List[BeamResult], PackedBeamOutput]] = None
         self.state = BeamGroupState.DECODING
         self.device_history = device_history

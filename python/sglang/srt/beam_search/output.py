@@ -59,8 +59,23 @@ def pack_beam_search_output(req: Req) -> Optional[BeamSearchOutputItem]:
     from sglang.srt.managers.req_types import FINISH_LENGTH, FINISH_MATCHED_TOKEN
 
     group = req.beam_group
+    '''
+    The older code is results = getattr(group, "final_results", None)
+    This was a  guard against group not having it at all or group being none 
+    now we have made a simple changing of initializing it as a variable on the beam group 
+    Not something we changed, there is a check on req.beam_group not being none in the caller before also
+    the PR just cleaned up the unnecessary getattr(group, "final_results", None) into direct attribute access results = group.final_results (aligning with SGLang's no-getattr-defensive rule)
+    '''
     results = group.final_results
+    '''
+    The older final_results used to have List[BeamResult]
+    Now it is that or PackedBeamOutput based on if device_history is true 
+    '''
     if isinstance(results, PackedBeamOutput):
+        '''
+        Purely defensive
+        Request admission requires 1 <= num_return <= beam_width.
+        '''
         if results.num_beams <= 0:
             return None
         results.finish_reason = FINISH_LENGTH(length=results.seq_len).to_json()

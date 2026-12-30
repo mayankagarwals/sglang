@@ -135,4 +135,5 @@ tokens = np.frombuffer(
 ### Code changes
 
 Read this - has comments 
-https://github.com/sgl-project/sglang/compare/92ee01a5a67fc671ac729f4ef078a200c3763002...mayankagarwals:beam-packed-ipc-notes?expand=1
+https://github.com/sgl-project/sglang/compare/cde47dad9c...mayankagarwals:sglang:beam-packed-ipc-notes
+Just the application files. not notes/ folder
