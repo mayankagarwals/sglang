@@ -39,19 +39,23 @@ process_batch_result_decode
             ├── group.commit_pending()
             └── _finish_group()                 🟢 Changed
                     └── finalize_packed()       🟢 New
+                          creates PackedBeamOutput
        ↓
 stream_output
     └── pack_beam_search_output()               🟢 Changed
+    puts PackedBeamOutput/BeamSearchOutput in BatchTokenIDOutput.beam_search_output (whose type is List[Optional[BeamSearchOutputItem]]) and sends BatchTokenIDOutput over ZMQ.  
        ↓
        ZMQ
        ↓
 DetokenizerManager
     └── decode_beam_search_output()             🟢 Changed
+      consume and create BatchStrOutput
        ↓
        ZMQ
        ↓
 TokenizerManager
     └── _build_beam_search_out_dict()           🟢 Changed
+    Gets either BatchTokenIDOutput (if detokenizer skipped) or BatchStrOutput. creates http response dict from this
        ↓
 _wait_one_response
        ↓

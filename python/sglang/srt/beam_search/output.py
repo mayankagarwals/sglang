@@ -45,6 +45,10 @@ if TYPE_CHECKING:
 
 
 def _unpack_packed_tokens(packed: PackedBeamOutput) -> List[List[int]]:
+    '''
+    why .tolist() is needed
+        tokenizer.batch_decode(rows) takes List[List[int]]. While it accepts np.ndarray, underlying rust expects List
+    '''
     return (
         np.frombuffer(packed.tokens_bytes, dtype=PACKED_TOKEN_DTYPE)
         .reshape(packed.num_beams, packed.seq_len)
@@ -100,6 +104,9 @@ def pack_beam_search_output(req: Req) -> Optional[BeamSearchOutputItem]:
     return BeamSearchOutput(sequences=sequences)
 
 
+'''
+Used in creation of final http response by tokenizer 
+'''
 def beam_completion_tokens(beam_output: BeamSearchOutputItem) -> int:
     """A group's completion_tokens: the total across its returned sequences
     (the leader row's output_ids is a length placeholder, not output)."""
@@ -114,6 +121,13 @@ def is_beam_search_batch(recv_obj: BatchTokenIDOutput) -> bool:
     )
 
 
+'''
+This is the detokenizer
+We received BatchTokenIDOutput from Scheduler
+BatchTokenIDOutput.beam_search_output: Optional[List[Optional[BeamSearchOutputItem]]]
+carries a entire batch of requests 
+Each of these are either PackedBeamOutput or BeamSearchOutput (for hiring 2000 beams)
+'''
 def decode_beam_search_output(
     recv_obj: BatchTokenIDOutput,
     headers: List[Optional[DetokenizeHeader]],
@@ -125,12 +139,24 @@ def decode_beam_search_output(
     """Fill each candidate sequence's `text` in place."""
     # batch_decode takes scalar skip_special_tokens flags, so decode per
     # request; batching all would apply request 0's flags to everyone.
+    '''
+    This is just some cleanup. We seem to be doing the header and beam_output validation before in both disable_batch_decode
+    if and else 
+    '''
     for i, beam_output in enumerate(recv_obj.beam_search_output):
+        '''
+        per request t detokenization settings sent once by the Scheduler on a request's first output and cached by DetokenizerManager under rid
+        holds stuff like skip_special_tokens
+        '''
         header = headers[i]
         if beam_output is None or header is None:
             # A non-beam item of a mixed batch, or a row with no detokenize state.
             continue
         if isinstance(beam_output, PackedBeamOutput):
+            '''
+            Defensive. finalize_packed() already returns None if num_beams <= 0 
+            also serving rejects accepting input itself
+            '''
             if beam_output.num_beams <= 0:
                 beam_output.texts = []
                 continue
@@ -139,7 +165,9 @@ def decode_beam_search_output(
                 beam_output.texts = [
                     tokenizer.decode(
                         row,
+                        # whether to omit special tokens (like <|im_end|>, <|endoftext|>, <pad>) from the decoded text string.
                         skip_special_tokens=header.skip_special_tokens,
+                        # whether to insert spaces between adjacent special tokens (e.g. "<c0> <c1> <c2>" vs "<c0><c1><c2>").
                         spaces_between_special_tokens=header.spaces_between_special_tokens,
                     )
                     for row in rows
@@ -156,6 +184,12 @@ def decode_beam_search_output(
         # ones, so the leader's reason would trim the wrong ones.
         if disable_batch_decode:
             for beam in beam_output.sequences:
+                '''
+                We dont do this in new path trim_matched_stop
+                trim_matched_stop() checks if a beam stopped early on a stop token (finish_reason["type"] == "stop") and trims that trailing stop token before decoding.
+                PackedBeamOutput is only ever created for device_history=True groups, which are fixed-length and never stop on stop tokens
+                Calling trim_matched_stop() on them would be a guaranteed no-op, so skipping it saves 14k–20k redundant Python function calls + dict lookups per wave in DetokenizerManager.
+                '''
                 trimmed_tokens = trim_matched_stop(
                     beam.tokens,
                     beam.finish_reason,
@@ -199,7 +233,9 @@ def build_beam_search_out(out: Dict[str, Any]) -> Dict[str, Any]:
     converted["meta_info"]["beam_results"] = beam_results
     return converted
 
-
+'''
+in the tokenizer manager taking either BatchStrOutput or BatchTokenIDOutput and creating http response dict?
+'''
 def try_build_beam_search_out_dict(
     recv_obj: Union[
         BatchStrOutput,
@@ -219,7 +255,7 @@ def try_build_beam_search_out_dict(
         else None
     )
     has_beam_search = beam_search_output is not None and (
-        beam_search_output.num_beams > 0
+        beam_search_output.num_beams > 0 # again, guaranteed. only defensive
         if isinstance(beam_search_output, PackedBeamOutput)
         else bool(beam_search_output.sequences)
     )
@@ -234,16 +270,18 @@ def _build_beam_search_out_dict(
     meta_info: Dict[str, Any],
     recv_obj: Union[BatchStrOutput, BatchTokenIDOutput],
 ) -> dict:
-    include_text = isinstance(recv_obj, BatchStrOutput)
+    include_text = isinstance(recv_obj, BatchStrOutput) # if BatchStrOutput it came from detokenizer, there is text involved
     total_completion_tokens = beam_completion_tokens(beam_search_output)
     if isinstance(beam_search_output, PackedBeamOutput):
         k = beam_search_output.num_beams
-        tokens = _unpack_packed_tokens(beam_search_output)
+        tokens = _unpack_packed_tokens(beam_search_output) # [num_beams, seq_length]
         scores = np.frombuffer(
             beam_search_output.scores_bytes, dtype=PACKED_SCORE_DTYPE
-        ).tolist()
+        ).tolist() # [num_beams]
         fr = beam_search_output.finish_reason
-        is_fr_dict = isinstance(fr, dict)
+        is_fr_dict = isinstance(fr, dict) # will be true. because for us it is always {"type": "ength"}
+        # Copy the shared finish_reason dict per beam so mutating one beam's
+        # finish_reason doesn't alias and mutate all other beams.
         beam_results = [
             {
                 "output_ids": tokens[idx],
@@ -254,7 +292,7 @@ def _build_beam_search_out_dict(
             }
             for idx in range(k)
         ]
-        if include_text:
+        if include_text: 
             texts = beam_search_output.texts or ()
             num_texts = len(texts)
             for idx, item in enumerate(beam_results):

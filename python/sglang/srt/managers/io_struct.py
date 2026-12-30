@@ -148,6 +148,19 @@ class BeamSearchOutput(BaseBatchReq, kw_only=True):
     sequences: List[BeamSearchSequence]
 
 
+'''
+Scheduler packs beam result as PackedBeamOutput or BeamSearchOutput -> BeamSearchOutputItem
+wraps this in BatchTokenIDOutput
+
+DetokenizerManager populates PackedBeamOutput.texts in place
+  builds & sends:  BatchStrOutput  (carrying the same beam_search_output list)
+
+TokenizerManager
+  receives:        BatchStrOutput  → unpacks into final HTTP response dict
+
+Only when --skip-tokenizer-init is set does BatchTokenIDOutput bypass DetokenizerManager and go straight to TokenizerManager (in which case BatchStrOutput is never created
+the http response is created using BatchTokenIDOutput in the api server
+'''
 BeamSearchOutputItem = Union[BeamSearchOutput, PackedBeamOutput]
 
 
@@ -1975,7 +1988,9 @@ def build_flat_top_logprobs_arrays(
     idx_arr = np.asarray(idx_rows, dtype=np.int32).reshape(len(idx_rows), k)
     return val_arr, idx_arr, null_prefix
 
-
+'''
+crosses Scheduler → DetokenizerManager (or directly to TokenizerManager with --skip-tokenizer-init)
+'''
 class BatchTokenIDOutput(BaseBatchReq, kw_only=True):
     # http_worker_ipcs: by row, the route the row carries, else None to use its
     # stored DetokenizeHeader's. Every row carries one under OutputSink.TOKENIZER,
@@ -2087,6 +2102,9 @@ class DetokenizeReleaseReq(BaseReq, kw_only=True):
     stream; sent on the output socket, so it follows the request's last row."""
 
 
+'''
+crosses DetokenizerManager → TokenizerManager.
+'''
 class BatchStrOutput(BaseBatchReq, kw_only=True):
     # The finish reason
     finished_reasons: List[Optional[FinishReasonDict]]
